@@ -126,5 +126,12 @@ def init_schema(conn: sqlite3.Connection) -> None:
           projection TEXT NOT NULL,
           at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS rules_freeze (
+          node_id INTEGER PRIMARY KEY,
+          frozen_sort_key TEXT NOT NULL,
+          frozen_top_id INTEGER,
+          frozen_top_name TEXT,
+          at TEXT NOT NULL
+        );
         """
     )

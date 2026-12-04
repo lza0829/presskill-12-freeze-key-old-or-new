@@ -4,6 +4,7 @@ import { api } from "../api";
 export default function Kill() {
   const [data, setData] = useState(null);
   const [cands, setCands] = useState([]);
+  const [rules, setRules] = useState({});
   const [procId, setProcId] = useState("");
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -13,7 +14,8 @@ export default function Kill() {
       const [k, c] = await Promise.all([api("/处决"), api("/候选")]);
       setData(k);
       setCands(c.候选 || []);
-      if (!procId && c.候选?.length) setProcId(String(c.候选.find((x) => x.可杀 === "是")?.id || c.候选[0].id));
+      setRules(c.压规 || {});
+      setProcId((cur) => cur || String(c.候选?.find((x) => x.可杀 === "是")?.id || c.候选?.[0]?.id || ""));
     } catch (e) { setErr(String(e.message || e)); }
   };
   useEffect(() => { load(); }, []);
@@ -31,9 +33,13 @@ export default function Kill() {
       <p className="lead">对候选下达处决。受护、冻结、仅限流都会挡回执。</p>
       {err && <div className="err">{err}</div>}
       {msg && <div className="muted">{msg}</div>}
+      <div className="muted" style={{ marginBottom: 10 }}>
+        听法 {rules.听法 || "-"} · 生效键 {rules.生效排序键 || "-"} · 旧首位 {rules.旧首位 || "-"}。
+        冻结下只认旧序首位；按新键首位点名会被挡为「冻键点名不符」。
+      </div>
       <div className="row">
         <select value={procId} onChange={(e) => setProcId(e.target.value)}>
-          {cands.map((c) => <option key={c.id} value={c.id}>{c.id} {c.name} RSS{c.rss_mb}</option>)}
+          {cands.map((c) => <option key={c.id} value={c.id}>{c.顺位 ?? ""} {c.id} {c.name} RSS{c.rss_mb}</option>)}
         </select>
         <button className="primary" onClick={submit}>下达处决</button>
         <button onClick={load}>刷新</button>

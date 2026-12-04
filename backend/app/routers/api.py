@@ -110,7 +110,7 @@ def candidates():
     with db() as conn:
         nid = om.active_node_id(conn)
         items = om.list_candidates(conn, nid)
-        return {"节点": nid, "候选": items, "压规": om.get_rules(conn)}
+        return {"节点": nid, "候选": items, "压规": om.effective_rules(conn, nid)}
 
 
 @router.get("/处决")
@@ -137,31 +137,50 @@ def do_kill(body: KillIn):
         if not proc:
             raise HTTPException(404, "进程不存在")
         name = proc["name"]
-        result = "成功"
+        # 先判挡（冻结/仅限流/已死/受护），再看是否放行处决；冻结本身不挡本笔冻键处决
+        blocked = None
         if rules.get("frozen") == "是":
-            result = "失败:压规已冻结"
+            # 冻结下：听旧序，点名必须与旧序推出的当前首位一致
+            snap = om.freeze_snapshot(conn, nid)
+            if not snap.get("frozen_sort_key"):
+                blocked = "失败:无冻结拓印"
+            else:
+                top = om.first_killable(om.list_candidates(conn, nid))
+                if not top:
+                    blocked = "失败:冻结无可点首位"
+                elif int(top["id"]) != int(proc["id"]):
+                    blocked = "失败:冻键点名不符"
         elif rules.get("allow_kill") != "是" or rules.get("throttle_only") == "是":
-            result = "失败:仅限流禁处决"
+            blocked = "失败:仅限流禁处决"
         elif th.get("mode") == "开启" and rules.get("throttle_only") == "是":
-            result = "失败:限流档禁处决"
-        elif proc["alive"] != "是":
-            result = "失败:已死"
-        elif int(proc["id"]) in om.protected_ids(conn, nid):
-            result = "失败:受护"
-        else:
+            blocked = "失败:限流档禁处决"
+        if blocked is None and proc["alive"] != "是":
+            blocked = "失败:已死"
+        if blocked is None and int(proc["id"]) in om.protected_ids(conn, nid):
+            blocked = "失败:受护"
+        if blocked is None:
             conn.execute(
                 "UPDATE procs SET alive='否' WHERE id=?", (body.proc_id,)
             )
             # free some pressure
             om.bump_pressure(conn, nid, -int(proc["rss_mb"]))
             score = float(om.get_pressure(conn, nid).get("score") or 0)
+            result = "成功"
+        else:
+            result = blocked
         conn.execute(
             "INSERT INTO kill_log(node_id, proc_id, proc_name, result, score_seen, at) VALUES (?,?,?,?,?,?)",
             (nid, body.proc_id, name, result, score, now()),
         )
         om.add_event(conn, nid, "处决", f"{result}|{name}")
         om.refresh_verify(conn, nid)
-        return {"结果": result, "进程": name, "压感分": score}
+        return {
+            "结果": result,
+            "进程": name,
+            "压感分": score,
+            "听法": om.listening_mode(conn, nid),
+            "生效排序键": om.listening_sort_key(conn, nid),
+        }
 
 
 @router.get("/限流")
@@ -300,12 +319,14 @@ def watermarks_set(body: WatermarkIn):
 @router.get("/压规")
 def rules_get():
     with db() as conn:
-        return {"压规": om.get_rules(conn)}
+        nid = om.active_node_id(conn)
+        return {"节点": nid, "压规": om.effective_rules(conn, nid)}
 
 
 @router.post("/压规")
 def rules_set(body: RulesIn):
     with db() as conn:
+        nid = om.active_node_id(conn)
         cur = om.get_rules(conn)
         fields = {
             "trigger_score": body.trigger_score if body.trigger_score is not None else cur["trigger_score"],
@@ -318,8 +339,16 @@ def rules_set(body: RulesIn):
             "UPDATE rules SET trigger_score=?, sort_key=?, allow_kill=?, throttle_only=?, frozen=? WHERE id=1",
             (fields["trigger_score"], fields["sort_key"], fields["allow_kill"], fields["throttle_only"], fields["frozen"]),
         )
-        om.add_event(conn, om.active_node_id(conn), "改压规", str(fields))
-        return {"压规": om.get_rules(conn)}
+        was_frozen = cur.get("frozen") == "是"
+        now_frozen = fields["frozen"] == "是"
+        if now_frozen and not was_frozen:
+            # 冻结这一拍抄旧键与旧首位；冻结期间改键不重抄（用改动前抄下的旧键）
+            om.take_freeze_snapshot(conn, str(cur.get("sort_key") or "oom_score"))
+        elif was_frozen and not now_frozen:
+            # 解冻即离旧序，旧键拓印作废；解冻后再改键走新键
+            conn.execute("DELETE FROM rules_freeze")
+        om.add_event(conn, nid, "改压规", str(fields))
+        return {"节点": nid, "压规": om.effective_rules(conn, nid)}
 
 
 @router.get("/杀迹")

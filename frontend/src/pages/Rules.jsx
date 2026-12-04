@@ -26,10 +26,19 @@ export default function Rules() {
       {err && <div className="err">{err}</div>}
       <div className="grid">
         <div className="card"><h2>触发分</h2><div className="metric">{r.trigger_score ?? "-"}</div></div>
-        <div className="card"><h2>排序键</h2><div className="metric" style={{ fontSize: 20 }}>{r.sort_key || "-"}</div></div>
+        <div className="card"><h2>排序键(当前)</h2><div className="metric" style={{ fontSize: 20 }}>{r.sort_key || "-"}</div></div>
+        <div className="card"><h2>生效排序键</h2><div className="metric" style={{ fontSize: 20 }}>{r.生效排序键 || "-"}</div></div>
+        <div className="card"><h2>听法</h2><div className="metric" style={{ fontSize: 20 }}>{r.听法 || "-"}</div></div>
         <div className="card"><h2>允许处决</h2><div className="metric">{r.allow_kill || "-"}</div></div>
         <div className="card"><h2>冻结</h2><div className="metric">{r.frozen || "-"}</div></div>
       </div>
+      <div className="grid" style={{ marginTop: 12 }}>
+        <div className="card"><h2>旧键拓印</h2><div className="metric" style={{ fontSize: 20 }}>{r.旧键拓印 || "-"}</div></div>
+        <div className="card"><h2>新键拓印</h2><div className="metric" style={{ fontSize: 20 }}>{r.新键拓印 || "-"}</div></div>
+        <div className="card"><h2>旧首位</h2><div className="metric" style={{ fontSize: 20 }}>{r.旧首位 || "-"}{r.旧首位ID ? ` (#${r.旧首位ID})` : ""}</div></div>
+        <div className="card"><h2>回执名</h2><div className="muted">处决页看最近回执进程名</div></div>
+      </div>
+      <p className="muted">冻结下听旧序：改排序键后候选仍按旧键排、处决只认旧序首位；解冻后改键走新键。一次只听一种，不得冻键回执新键首位。</p>
       <div className="row">
         <input type="number" value={trigger} onChange={(e) => setTrigger(e.target.value)} />
         <select value={sortKey} onChange={(e) => setSortKey(e.target.value)}>
